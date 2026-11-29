@@ -92,26 +92,25 @@ export function Sidebar() {
             item.name === "Notifications" ? unreadCount : undefined;
 
           return (
-            <Link key={item.href} href={item.href} draggable={false}>
-              <NavItem item={item} isActive={active} badgeCount={badgeCount} />
-            </Link>
+            <NavItem
+              key={item.href}
+              item={item}
+              isActive={active}
+              badgeCount={badgeCount}
+            />
           );
         })}
       </nav>
 
       <div className="flex flex-col pb-4">
-        <button
-          type="button"
-          className="appearance-none"
+        <NavItem
+          variant="button"
           onClick={handleSignOut}
-        >
-          <NavItem
-            item={{
-              name: "Logout",
-              icon: () => <Logout size={24} />,
-            }}
-          />
-        </button>
+          item={{
+            name: "Logout",
+            icon: () => <Logout size={24} />,
+          }}
+        />
 
         <div className="text-muted-foreground/50 mt-2 flex justify-between ps-2 text-xs">
           <span>All rights reserved</span>
@@ -167,23 +166,21 @@ export function Sidebar() {
 }
 
 type NavItemProps = {
-  item: Pick<(typeof navigation)[0], "name" | "icon">;
+  item: {
+    name: string;
+    icon: React.FC<Record<PropertyKey, unknown>>;
+    href?: string;
+  };
   isActive?: boolean;
   badgeCount?: number;
+  variant?: "link" | "button";
+  onClick?: () => void;
 };
-
 function NavItem(props: NavItemProps) {
-  const { item, isActive, badgeCount } = props;
+  const { item, isActive, badgeCount, variant = "link", onClick } = props;
 
-  return (
-    <li
-      className={cn(
-        "flex items-center gap-3 rounded-lg px-3 py-2.5 text-base font-normal transition-colors",
-        isActive
-          ? "bg-muted text-foreground"
-          : "text-foreground/50 hover:bg-muted hover:text-foreground",
-      )}
-    >
+  const content = (
+    <>
       <item.icon
         size={"1.5rem"}
         className={cn("shrink-0", isActive ? "text-brand-primary" : "")}
@@ -194,6 +191,27 @@ function NavItem(props: NavItemProps) {
           {badgeCount}
         </span>
       )}
-    </li>
+    </>
+  );
+
+  const baseClasses = cn(
+    "flex items-center gap-3 outline-none focus:outline-none rounded-lg px-3 py-2.5 text-base font-normal transition-colors",
+    isActive
+      ? "bg-muted text-foreground"
+      : "text-foreground/50 hover:bg-muted focus:bg-muted hover:text-foreground focus:text-foreground",
+  );
+
+  if (variant === "link") {
+    return (
+      <Link href={item.href || "#"} className={baseClasses}>
+        {content}
+      </Link>
+    );
+  }
+
+  return (
+    <button type="button" className={baseClasses} onClick={onClick}>
+      {content}
+    </button>
   );
 }
