@@ -7,13 +7,14 @@ import NavAuth from "~/app/_components/NavAuth";
 import { Container } from "./container";
 import { MobileMenu, NavHeaderDesktop } from "./navigation";
 
-export function AppContextHeader({
-  children,
-  className,
-}: {
+export type AppContextHeaderProps = {
   children: React.ReactNode;
   className?: string;
-}) {
+};
+
+export function AppContextHeader(props: AppContextHeaderProps) {
+  const { children, className } = props;
+
   const headerRef = useRef<HTMLElement>(null);
 
   useLayoutEffect(() => {
