@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
   internalAction,
   internalMutation,
@@ -10,25 +10,98 @@ import {
 // Keep in sync with FEATURED_LIMIT in convex/project.ts.
 const FEATURED_LIMIT = 20;
 const WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
-// Upper bound on favourites read per window so a single window query stays
-// well inside Convex's transaction read limits.
-const MAX_FAVOURITES_PER_WINDOW = 8000;
+// Upper bound on favourites read per window, well under Convex's 32,000
+// documents-scanned limit. A window busier than this is truncated, and the
+// oldest favourites in it win.
+const MAX_FAVOURITES_PER_WINDOW = 20_000;
 
+/** A project's tally inside one 30-day window. */
 type WindowEntry = {
   projectId: Id<"project">;
   windowCount: number;
-  // Project's all-time total, stored on the snapshot row.
+};
+
+/** The few fields the snapshot needs from a project document. */
+type ProjectSummary = {
+  projectId: Id<"project">;
+  favouriteCount: number | null;
+  projectCreationTime: number;
+};
+
+/** A window entry joined with its project, ready to rank. */
+type Ranked = WindowEntry & {
   favouriteCount: number;
   projectCreationTime: number;
 };
 
+type SnapshotEntry = {
+  projectId: Id<"project">;
+  favouriteCount: number;
+};
+
 // ---------------------------------------------------------------------------
-// Internal query – favourite counts per project within [start, end), ranked
-// by count desc, tie-broken by newer project. Deleted projects are skipped.
+// Pure helpers
+// ---------------------------------------------------------------------------
+
+/** Tally favourites per project, in no particular order. */
+const tallyByProject = (
+  favourites: Doc<"projectFavourites">[],
+): WindowEntry[] =>
+  [
+    ...favourites.reduce(
+      (counts, favourite) =>
+        counts.set(
+          favourite.projectId,
+          (counts.get(favourite.projectId) ?? 0) + 1,
+        ),
+      new Map<Id<"project">, number>(),
+    ),
+  ].map(([projectId, windowCount]) => ({ projectId, windowCount }));
+
+/** Window count first, then newer project. */
+const byRank = (a: Ranked, b: Ranked) =>
+  b.windowCount - a.windowCount ||
+  b.projectCreationTime - a.projectCreationTime;
+
+/**
+ * Join candidates with their project docs, drop anything already featured,
+ * and take the top `slots`.
+ */
+const pickSlots = (
+  takenIds: ReadonlySet<Id<"project">>,
+  candidates: readonly WindowEntry[],
+  projects: readonly ProjectSummary[],
+  slots: number,
+): SnapshotEntry[] => {
+  const projectsById = new Map(projects.map((p) => [p.projectId, p]));
+
+  return candidates
+    .flatMap((candidate) => {
+      const project = projectsById.get(candidate.projectId);
+      return project
+        ? [
+            {
+              projectId: candidate.projectId,
+              windowCount: candidate.windowCount,
+              favouriteCount: project.favouriteCount ?? candidate.windowCount,
+              projectCreationTime: project.projectCreationTime,
+            },
+          ]
+        : [];
+    })
+    .sort(byRank)
+    .filter((entry) => !takenIds.has(entry.projectId))
+    .slice(0, slots)
+    .map(({ projectId, favouriteCount }) => ({ projectId, favouriteCount }));
+};
+
+// ---------------------------------------------------------------------------
+// Internal query – favourite counts per project within [start, end), highest
+// first, limited to the top `limit`. One index range, no per-project reads.
 // ---------------------------------------------------------------------------
 export const rankWindow = internalQuery({
-  args: { start: v.number(), end: v.number() },
-  async handler(ctx, { start, end }): Promise<WindowEntry[]> {
+  args: { start: v.number(), end: v.number(), limit: v.number() },
+  async handler(ctx, { start, end, limit }): Promise<WindowEntry[]> {
     const favourites = await ctx.db
       .query("projectFavourites")
       .withIndex("by_creation_time", (q) =>
@@ -36,33 +109,34 @@ export const rankWindow = internalQuery({
       )
       .take(MAX_FAVOURITES_PER_WINDOW);
 
-    const counts = new Map<Id<"project">, number>();
-    for (const fav of favourites) {
-      counts.set(fav.projectId, (counts.get(fav.projectId) ?? 0) + 1);
-    }
+    return tallyByProject(favourites)
+      .sort((a, b) => b.windowCount - a.windowCount)
+      .slice(0, limit);
+  },
+});
 
-    const entries = await Promise.all(
-      [...counts].map(async ([projectId, windowCount]) => {
-        const project = await ctx.db.get(projectId);
-        // Skip deleted and unpublished projects.
-        return project && project.published !== false
-          ? {
-              projectId,
-              windowCount,
-              favouriteCount: project.favouriteCount ?? windowCount,
-              projectCreationTime: project._creationTime,
-            }
-          : null;
-      }),
+// ---------------------------------------------------------------------------
+// Internal query – the snapshot fields for a set of projects. Deleted and
+// unpublished projects are skipped.
+// ---------------------------------------------------------------------------
+export const projectsByIds = internalQuery({
+  args: { projectIds: v.array(v.id("project")) },
+  async handler(ctx, { projectIds }): Promise<ProjectSummary[]> {
+    const projects = await Promise.all(
+      projectIds.map((projectId) => ctx.db.get(projectId)),
     );
 
-    return entries
-      .filter((e): e is WindowEntry => e !== null)
-      .sort(
-        (a, b) =>
-          b.windowCount - a.windowCount ||
-          b.projectCreationTime - a.projectCreationTime,
-      );
+    return projects.flatMap((project) =>
+      project && project.published !== false
+        ? [
+            {
+              projectId: project._id,
+              favouriteCount: project.favouriteCount ?? null,
+              projectCreationTime: project._creationTime,
+            },
+          ]
+        : [],
+    );
   },
 });
 
@@ -137,50 +211,58 @@ export const recomputeFeatured = internalAction({
       {},
     );
 
-    const featured = new Map<Id<"project">, number>();
+    let featured: SnapshotEntry[] = [];
 
     if (oldest !== null) {
       for (
         let end = now;
-        end > oldest && featured.size < FEATURED_LIMIT;
+        end > oldest && featured.length < FEATURED_LIMIT;
         end -= WINDOW_MS
       ) {
-        const ranked: WindowEntry[] = await ctx.runQuery(
+        const slots = FEATURED_LIMIT - featured.length;
+
+        // Only hydrate what could still fit, with room for unpublished
+        // projects at the top of the window.
+        const candidates: WindowEntry[] = await ctx.runQuery(
           internal.featuredProjects.rankWindow,
-          { start: end - WINDOW_MS, end },
+          { start: end - WINDOW_MS, end, limit: slots * 2 },
         );
-        for (const entry of ranked) {
-          if (featured.size >= FEATURED_LIMIT) break;
-          if (!featured.has(entry.projectId)) {
-            featured.set(entry.projectId, entry.favouriteCount);
-          }
-        }
+        const projects: ProjectSummary[] = await ctx.runQuery(
+          internal.featuredProjects.projectsByIds,
+          { projectIds: candidates.map(({ projectId }) => projectId) },
+        );
+
+        featured = [
+          ...featured,
+          ...pickSlots(
+            new Set(featured.map(({ projectId }) => projectId)),
+            candidates,
+            projects,
+            slots,
+          ),
+        ];
       }
     }
 
-    if (featured.size < FEATURED_LIMIT) {
-      const latest: Array<{
-        projectId: Id<"project">;
-        favouriteCount: number;
-      }> = await ctx.runQuery(internal.featuredProjects.latestProjects, {
-        limit: FEATURED_LIMIT * 2,
-      });
-      for (const entry of latest) {
-        if (featured.size >= FEATURED_LIMIT) break;
-        if (!featured.has(entry.projectId)) {
-          featured.set(entry.projectId, entry.favouriteCount);
-        }
-      }
+    if (featured.length < FEATURED_LIMIT) {
+      const latest: SnapshotEntry[] = await ctx.runQuery(
+        internal.featuredProjects.latestProjects,
+        { limit: FEATURED_LIMIT * 2 },
+      );
+      const takenIds = new Set(featured.map(({ projectId }) => projectId));
+
+      featured = [
+        ...featured,
+        ...latest
+          .filter(({ projectId }) => !takenIds.has(projectId))
+          .slice(0, FEATURED_LIMIT - featured.length),
+      ];
     }
 
-    const entries = [...featured].map(([projectId, favouriteCount]) => ({
-      projectId,
-      favouriteCount,
-    }));
     await ctx.runMutation(internal.featuredProjects.replaceSnapshot, {
-      entries,
+      entries: featured,
     });
 
-    console.log(`[Featured] Recomputed ${entries.length} featured projects`);
+    console.log(`[Featured] Recomputed ${featured.length} featured projects`);
   },
 });

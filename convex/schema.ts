@@ -204,7 +204,9 @@ const schema = defineSchema({
     .index("by_projectId", ["projectId"])
     .index("by_userId_projectId", ["userId", "projectId"]),
 
-  // Daily snapshot of featured projects (see convex/featuredProjects.ts).
+  // Daily snapshot of the featured-projects ranking shown by the landing
+  // "Discover more..." marquee. One row per ranked project; replaced
+  // wholesale by featuredProjects.recomputeFeatured (cron 30 0 * * * UTC).
   featuredProjects: defineTable({
     projectId: v.id("project"),
     rank: v.number(),
