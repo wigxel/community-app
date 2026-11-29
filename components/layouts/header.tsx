@@ -45,7 +45,7 @@ export function AppContextHeader({
   );
 }
 
-export function HeaderVariable() {
+export function PublicHeader() {
   return (
     <AppContextHeader className="slice-backdrop-effect sticky top-0 z-40 h-18 py-4">
       <Container

@@ -1,5 +1,5 @@
 import { Footer } from "~/components/layouts/footer";
-import { HeaderVariable } from "~/components/layouts/header";
+import { PublicHeader } from "~/components/layouts/header";
 
 export type PublicLayoutProps = {
   children: React.ReactNode;
@@ -10,7 +10,7 @@ export default function PublicLayout(props: PublicLayoutProps) {
 
   return (
     <>
-      <HeaderVariable />
+      <PublicHeader />
       <main className="flex-1">{children}</main>
       <Footer />
     </>
