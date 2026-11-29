@@ -10,6 +10,7 @@ import { v } from "convex/values";
 import { Either } from "effect";
 import { countWords, MAX_PROJECT_DESCRIPTION_WORDS } from "../lib/markdown";
 import { Result, type ResultShape } from "../lib/result";
+import { projectSlug } from "../lib/slug";
 import { MAX_PROJECT_TAGS, MAX_TAG_LENGTH, normalizeTags } from "../lib/tags";
 import type { BasicProject, Project } from "../types/models";
 import { api, internal } from "./_generated/api";
@@ -59,7 +60,7 @@ export function isStartAfterEnd(
   return Result.ok(start > end);
 }
 
-async function toStandardProject(
+export async function toStandardProject(
   ctx: GenericQueryCtx<AnyDataModel>,
   project: Doc<"project">,
 ): Promise<BasicProject> {
@@ -67,7 +68,12 @@ async function toStandardProject(
 
   if (!project?.userId) {
     // @ts-expect-error @todo: fix typing later
-    return { ...project, username: DEFAULT_USERNAME, ownerName: null };
+    return {
+      ...project,
+      username: DEFAULT_USERNAME,
+      ownerName: null,
+      ownerImage: null,
+    };
   }
 
   const profile = await ctx.runQuery(api.profiles.getProfileByAuthId, {
@@ -76,7 +82,12 @@ async function toStandardProject(
 
   if (!profile) {
     // @ts-expect-error @todo: fix typing later
-    return { ...project, username: DEFAULT_USERNAME, ownerName: null };
+    return {
+      ...project,
+      username: DEFAULT_USERNAME,
+      ownerName: null,
+      ownerImage: null,
+    };
   }
 
   // @ts-expect-error @todo: fix typing later
@@ -84,6 +95,7 @@ async function toStandardProject(
     ...project,
     username: profile?.username ?? DEFAULT_USERNAME,
     ownerName: `${profile?.firstName ?? ""} ${profile?.lastName ?? ""}`.trim(),
+    ownerImage: profile?.profileImage ?? null,
   };
 }
 
@@ -222,6 +234,29 @@ export const getProject = query({
   },
 });
 
+export const getProjectBySlug = query({
+  args: { slug: v.string() },
+  handler: async (ctx, args) => {
+    const doc = await ctx.db
+      .query("project")
+      .withIndex("by_slug", (q) => q.eq("slug", args.slug))
+      .first();
+
+    if (doc == null) {
+      return Result.error("Not found");
+    }
+
+    // Same gate as `getProject`: unpublished projects 404 for everyone but
+    // the owner, who previews their own draft.
+    if (doc.published === false) {
+      const authUser = await authComponent.getAuthUser(ctx);
+      if (authUser?._id !== doc.userId) return Result.error("Not found");
+    }
+
+    return Result.ok(await toStandardProject(ctx, doc));
+  },
+});
+
 /**
  * Insert, replace, or remove the long-form Markdown row for a project.
  * Empty/whitespace markdown removes the row so cleared fields don't leave
@@ -305,6 +340,12 @@ export const createProject = mutation({
       lastUpdatedAt: Date.now(),
     });
 
+    // The suffix derives from the doc id, so it needs the id the insert
+    // just minted; the args never carry a usable slug.
+    await ctx.db.patch(projectId, {
+      slug: projectSlug(projectId, args.project.title),
+    });
+
     await bumpProjectCount(ctx, authUser.email, 1);
 
     if (args.longDescription !== undefined)
@@ -381,6 +422,9 @@ export const updateProject = mutation({
     await ctx.db.patch(existingProject._id, {
       ...projectData,
       tags,
+      // Rename → regenerate the kebab portion; the doc-id-derived suffix is
+      // deterministic, so it is preserved. The old slug URL 404s (accepted).
+      slug: projectSlug(existingProject._id, projectData.title),
       lastUpdatedAt: Date.now(),
     });
 
@@ -423,6 +467,15 @@ export const deleteProject = mutation({
         q.eq("projectId", existingProject._id),
       )) {
       await ctx.db.delete(fav._id);
+    }
+
+    // Drop it from the featured snapshot until the next recompute.
+    for await (const row of ctx.db
+      .query("featuredProjects")
+      .withIndex("by_projectId", (q) =>
+        q.eq("projectId", existingProject._id),
+      )) {
+      await ctx.db.delete(row._id);
     }
 
     // Remove the long-form description row so it can't orphan.
@@ -511,6 +564,29 @@ export const backfillProjectTags = internalMutation({
   },
 });
 
+/**
+ * One-off: derive `slug` for projects created before slugs existed. Run per
+ * deployment with:
+ *   bunx convex run project:backfillProjectSlugs
+ */
+export const backfillProjectSlugs = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    let updated = 0;
+
+    for await (const project of ctx.db.query("project")) {
+      if (project.slug) continue;
+
+      await ctx.db.patch(project._id, {
+        slug: projectSlug(project._id, project.title),
+      });
+      updated++;
+    }
+
+    return { updated };
+  },
+});
+
 export const listAll = query({
   args: { paginationOpts: paginationOptsValidator },
   handler: async (
@@ -532,6 +608,39 @@ export const listAll = query({
         records.page.map(async (project) => toStandardProject(ctx, project)),
       ),
     };
+  },
+});
+
+export const FEATURED_LIMIT = 20;
+
+/**
+ * Featured projects for the landing page, read from the daily
+ * `featuredProjects` snapshot. Falls back to the latest projects while the
+ * snapshot is empty (fresh deployment, before the first cron run).
+ */
+export const listFeatured = query({
+  args: {},
+  handler: async (ctx): Promise<BasicProject[]> => {
+    const rows = await ctx.db
+      .query("featuredProjects")
+      .withIndex("by_rank")
+      .take(FEATURED_LIMIT);
+
+    const projects =
+      rows.length > 0
+        ? (await Promise.all(rows.map((row) => ctx.db.get(row.projectId))))
+            // Skip projects deleted or unpublished since the last recompute.
+            .filter(
+              (doc): doc is Doc<"project"> =>
+                doc !== null && doc.published !== false,
+            )
+        : await ctx.db
+            .query("project")
+            .order("desc")
+            .filter((q) => q.neq(q.field("published"), false))
+            .take(FEATURED_LIMIT);
+
+    return Promise.all(projects.map((doc) => toStandardProject(ctx, doc)));
   },
 });
 
