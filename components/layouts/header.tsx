@@ -2,36 +2,10 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useLayoutEffect, useRef } from "react";
 import NavAuth from "~/app/_components/NavAuth";
-import { cn } from "~/lib/utils";
 import { Container } from "./container";
-
-type NavItemProps = {
-  href: string;
-  children: React.ReactNode;
-};
-function NavItem(props: NavItemProps) {
-  const { href, children } = props;
-
-  const pathname = usePathname();
-  const isActive = pathname.startsWith(href);
-
-  return (
-    <Link
-      href={href}
-      className={cn(
-        "transition-colors",
-        isActive
-          ? "text-foreground font-medium"
-          : "text-foreground/60 hover:text-foreground",
-      )}
-    >
-      {children}
-    </Link>
-  );
-}
+import { MobileMenu, NavHeaderDesktop } from "./navigation";
 
 export function Header() {
   const headerRef = useRef<HTMLElement>(null);
@@ -69,14 +43,11 @@ export function Header() {
       >
         <BrandLogo />
 
-        <nav className="inline-flex flex-1 justify-center gap-4">
-          <NavItem href="/talents">Talents</NavItem>
-          <NavItem href="/jobs">Jobs</NavItem>
-          <NavItem href="/mentors">Mentors</NavItem>
-        </nav>
+        <NavHeaderDesktop />
 
         <div className="inline-flex flex-1 items-center justify-end gap-2">
           <NavAuth />
+          <MobileMenu />
         </div>
       </Container>
     </header>
