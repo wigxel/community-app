@@ -17,7 +17,7 @@ export default function NavAuth() {
         <AuthUserMenu className="size-(--avatar-size)" />
       ) : (
         <div className="flex gap-2">
-          <Link href="/auth/sign-up">
+          <Link href="/auth/sign-up" className="hidden md:inline-flex">
             <Button variant="secondary">Sign up</Button>
           </Link>
           <Link href="/auth/sign-in">
