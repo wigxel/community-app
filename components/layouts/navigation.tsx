@@ -1,3 +1,4 @@
+"use client";
 import { Button, IconButton } from "@hyperbridge/ui";
 import { useMediaQuery } from "hooks-ts";
 import { Menu, X } from "lucide";

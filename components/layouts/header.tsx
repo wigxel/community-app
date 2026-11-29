@@ -7,7 +7,13 @@ import NavAuth from "~/app/_components/NavAuth";
 import { Container } from "./container";
 import { MobileMenu, NavHeaderDesktop } from "./navigation";
 
-export function Header() {
+export function AppContextHeader({
+  children,
+  className,
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
   const headerRef = useRef<HTMLElement>(null);
 
   useLayoutEffect(() => {
@@ -33,24 +39,27 @@ export function Header() {
   }, []);
 
   return (
-    <header
-      ref={headerRef}
-      className="slice-backdrop-effect sticky top-0 z-40 h-18 py-4"
-    >
+    <header ref={headerRef} className={className}>
+      {children}
+    </header>
+  );
+}
+
+export function HeaderVariable() {
+  return (
+    <AppContextHeader className="slice-backdrop-effect sticky top-0 z-40 h-18 py-4">
       <Container
         level="max"
         className="flex items-center justify-between gap-2"
       >
         <BrandLogo />
-
         <NavHeaderDesktop />
-
         <div className="inline-flex flex-1 items-center justify-end gap-2">
           <NavAuth />
           <MobileMenu />
         </div>
       </Container>
-    </header>
+    </AppContextHeader>
   );
 }
 
