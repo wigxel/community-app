@@ -5,12 +5,7 @@ import { api } from "~/convex/_generated/api";
 import { safeArray } from "~/lib/data.helpers";
 
 export async function DiscoverMoreProjects() {
-  const { page: projects } = await fetchQuery(api.project.listAll, {
-    paginationOpts: {
-      numItems: 20,
-      cursor: null,
-    },
-  });
+  const projects = await fetchQuery(api.project.listFeatured, {});
 
   const safeProjects = safeArray(projects);
 
