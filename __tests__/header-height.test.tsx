@@ -12,7 +12,13 @@ vi.mock("~/app/_components/NavAuth", () => ({
   default: () => <div data-testid="nav-auth" />,
 }));
 
-import { Header } from "~/components/layouts/header";
+// The header pulls MobileMenu, which imports auth-client and with it env
+// validation; stub the session instead of requiring real env vars.
+vi.mock("~/lib/auth-client", () => ({
+  authClient: { useSession: () => ({ data: null, isPending: false }) },
+}));
+
+import { AppContextHeader } from "~/components/layouts/header";
 
 function mockHeaderHeight(height: number) {
   Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
@@ -30,7 +36,7 @@ describe("Header — --header-height", () => {
   it("sets --header-height on the body from the header element", () => {
     mockHeaderHeight(72);
 
-    render(<Header />);
+    render(<AppContextHeader>nav</AppContextHeader>);
 
     expect(document.body.style.getPropertyValue("--header-height")).toBe(
       "72px",
@@ -40,7 +46,7 @@ describe("Header — --header-height", () => {
   it("removes --header-height when the header unmounts", () => {
     mockHeaderHeight(72);
 
-    const { unmount } = render(<Header />);
+    const { unmount } = render(<AppContextHeader>nav</AppContextHeader>);
     unmount();
 
     expect(document.body.style.getPropertyValue("--header-height")).toBe("");

@@ -12,11 +12,11 @@ export function LandingHero() {
   return (
     <Container
       level="max"
-      className="flex min-h-[40svh] items-start gap-8 py-32"
+      className="flex min-h-[80svh] flex-col items-start gap-8 py-8 md:min-h-[40svh] md:flex-row md:py-32"
     >
-      <div className="flex-1 lg:pl-12">
-        <div className="flex flex-1 flex-col gap-4 py-12">
-          <h1 className="text-6xl font-bold tracking-tighter text-balance">
+      <div className="order-1 flex-1 lg:pl-12">
+        <div className="flex flex-1 flex-col gap-4 lg:py-12">
+          <h1 className="text-4xl font-bold tracking-tighter text-balance lg:text-6xl">
             <Balancer>
               Show your best works <br /> in a{" "}
               <span className="text-accent-foreground">
@@ -33,7 +33,7 @@ export function LandingHero() {
 
           <div className="mt-8 flex">
             <Link href="/auth/sign-in">
-              <Button size="lg">
+              <Button size="lg" className="h-auto! py-2 md:py-3">
                 Get Started <ArrowRight />
               </Button>
             </Link>
@@ -41,7 +41,7 @@ export function LandingHero() {
         </div>
       </div>
 
-      <div className="aspect-video flex-1 rounded-lg bg-gray-800"></div>
+      <div className="order-0 aspect-video w-full flex-1 rounded-lg bg-gray-800 md:order-2"></div>
     </Container>
   );
 }
