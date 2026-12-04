@@ -1,14 +1,14 @@
 "use client";
-
 import { Button } from "@hyperbridge/ui";
 // @ts-expect-error No declaration file yet
 import { Type } from "@wigxel/react-components/lib/typography";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { Balancer } from "react-wrap-balancer";
 import { Container } from "~/components/layouts/container";
 
-export function LandingHero() {
+export function LandingHero(props: { showcase: ReactNode }) {
   return (
     <Container
       level="max"
@@ -41,7 +41,9 @@ export function LandingHero() {
         </div>
       </div>
 
-      <div className="order-0 aspect-video w-full flex-1 rounded-lg bg-gray-800 md:order-2"></div>
+      <div className="relative order-0 aspect-video w-full flex-1 md:order-2">
+        {props.showcase}
+      </div>
     </Container>
   );
 }

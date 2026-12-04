@@ -216,6 +216,16 @@ const schema = defineSchema({
     .index("by_rank", ["rank"])
     .index("by_projectId", ["projectId"]),
 
+  // Landing-page showcase entries. `media` holds Convex storage ids in codec
+  // fallback order (AV1, VP9, H.264); the creator is `profileId`.
+  showCases: defineTable({
+    projectId: v.id("project"),
+    profileId: v.id("profile"),
+    media: v.array(v.id("_storage")),
+  })
+    .index("by_projectId", ["projectId"])
+    .index("by_profileId", ["profileId"]),
+
   leaderboardIndex: defineTable({
     profileId: v.id("profile"),
     titleId: v.id("titles"),

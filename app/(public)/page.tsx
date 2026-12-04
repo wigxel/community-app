@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { api } from "~/convex/_generated/api";
 import PublicProjectsCatalog from "../_components/ProjectFeed";
 import { LandingHero } from "./_components/landing-page-hero";
+import { ShowCaseVideo } from "./_components/show-case-video";
 
 export const revalidate = 30;
 
@@ -20,7 +21,9 @@ export default async function Home() {
   return (
     <div className="container mx-auto">
       {/* Hero section */}
-      <LandingHero />
+      <LandingHero
+        showcase={<ShowCaseVideo projectId={initialData?.page[0]?._id} />}
+      />
 
       {/* Project Catalog */}
       <PublicProjectsCatalog

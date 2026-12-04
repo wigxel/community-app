@@ -2,6 +2,7 @@
 /** biome-ignore-all lint/suspicious/noExplicitAny: Not relevant */
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import { internalMutation } from "./_generated/server";
 
 const DEFAULT_SKILLS = [
@@ -503,6 +504,45 @@ export const seedSome = internalMutation({
     });
 
     return { skills, titles, projects };
+  },
+});
+
+// Landing-page showcase row: one project, its creator, and the AV1/VP9/H.264
+// storage ids in fallback order. Idempotent by projectId.
+export const seedShowCases = internalMutation({
+  args: {},
+  async handler(ctx) {
+    const projectId = "jx75s5nk5dcbnf2z0nw8jd6wws8dw336" as Id<"project">;
+
+    const existing = await ctx.db
+      .query("showCases")
+      .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+      .first();
+
+    if (existing) return { inserted: 0, skipped: 1 };
+
+    const project = await ctx.db.get(projectId);
+    if (!project)
+      return { inserted: 0, skipped: 1, error: "project not found" };
+
+    const profile = await ctx.db
+      .query("profile")
+      .withIndex("by_userId", (q) => q.eq("userId", project.userId))
+      .first();
+    if (!profile)
+      return { inserted: 0, skipped: 1, error: "profile not found" };
+
+    await ctx.db.insert("showCases", {
+      projectId,
+      profileId: profile._id,
+      media: [
+        "kg2f17q69v46pzw7xft0ya8gps8ke00w",
+        "kg24g4m1ng4a166hhvyn3sk2r98kf9m3",
+        "kg2fy0hfy741mqgfr51naxhsg18ke81g",
+      ] as Id<"_storage">[],
+    });
+
+    return { inserted: 1, skipped: 0, profileId: profile._id };
   },
 });
 

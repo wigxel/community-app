@@ -611,6 +611,50 @@ export const listAll = query({
   },
 });
 
+// Codec per stored media index, matching the order `showCases.media` is written
+// in (AV1, VP9, H.264).
+const SHOWCASE_SOURCE_TYPES = [
+  'video/mp4; codecs="av01.0.05M.08"',
+  'video/webm; codecs="vp9, opus"',
+  'video/mp4; codecs="avc1.42E01E, mp4a.40.2"',
+];
+
+/**
+ * Data for the landing-page showcase card, read from the first `showCases` row.
+ */
+export const getShowcase = query({
+  args: { projectId: v.optional(v.id("project")) },
+  handler: async (ctx, { projectId }) => {
+    const forProject = projectId
+      ? await ctx.db
+          .query("showCases")
+          .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+          .first()
+      : null;
+
+    // ponytail: fall back to the first row until each page has its own showcase
+    const showcase = forProject ?? (await ctx.db.query("showCases").first());
+    if (!showcase) return null;
+
+    const profile = await ctx.db.get(showcase.profileId);
+
+    return {
+      projectId: showcase.projectId,
+      creator: {
+        name: `${profile?.firstName ?? ""} ${profile?.lastName ?? ""}`.trim(),
+        username: profile?.username ?? "@anonymous",
+      },
+      sources: await Promise.all(
+        showcase.media.map(async (storageId: Id<"_storage">, i: number) => ({
+          storageId,
+          type: SHOWCASE_SOURCE_TYPES[i] ?? "",
+          url: await ctx.storage.getUrl(storageId),
+        })),
+      ),
+    };
+  },
+});
+
 export const FEATURED_LIMIT = 20;
 
 /**
