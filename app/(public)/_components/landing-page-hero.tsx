@@ -8,7 +8,9 @@ import type { ReactNode } from "react";
 import { Balancer } from "react-wrap-balancer";
 import { Container } from "~/components/layouts/container";
 
-export function LandingHero(props: { showcase: ReactNode }) {
+export type LandingHeroProps = { showcase: ReactNode };
+
+export function LandingHero(props: LandingHeroProps) {
   return (
     <Container
       level="max"

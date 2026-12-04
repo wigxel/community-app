@@ -4,7 +4,9 @@ import { ProfileAvatar } from "~/components/profile/avatar";
 import { api } from "~/convex/_generated/api";
 import type { Id } from "~/convex/_generated/dataModel";
 
-export async function ShowCaseVideo(props: { projectId?: Id<"project"> }) {
+export type ShowCaseVideoProps = { projectId?: Id<"project"> };
+
+export async function ShowCaseVideo(props: ShowCaseVideoProps) {
   const showcase = await fetchQuery(api.project.getShowcase, {
     projectId: props.projectId,
   }).catch(() => null);
