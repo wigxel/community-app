@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { NuqsAdapter } from "nuqs/adapters/next/app";
 import type { PropsWithChildren } from "react";
 import { APP_NAME } from "~/config/constants";
@@ -13,6 +13,15 @@ export const metadata: Metadata = {
     template: `%s | ${APP_NAME}`,
   },
   description: "Connect Local Businesses with Students for Internship",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: APP_NAME,
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#DFF538",
 };
 
 export default async function RootLayout({ children }: PropsWithChildren) {
