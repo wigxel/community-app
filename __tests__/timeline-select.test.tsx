@@ -21,6 +21,7 @@ const DEFAULTS: ProjectFormValues = {
   media: [],
   link: [],
   tags: [],
+  contributors: [],
 };
 
 function renderWithForm(defaults: Partial<ProjectFormValues> = {}) {

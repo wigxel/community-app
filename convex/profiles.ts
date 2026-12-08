@@ -11,9 +11,13 @@ import {
 } from "../lib/rate-band";
 import { Result } from "../lib/result";
 import { validateUsernameFormat } from "../lib/username";
-import type { Profile, TalentProfile } from "../types/models";
-import type { Id } from "./_generated/dataModel";
-import { mutation, type QueryCtx } from "./_generated/server";
+import type { Profile, ProfileSummary, TalentProfile } from "../types/models";
+import type { Doc, Id } from "./_generated/dataModel";
+import {
+  mutation,
+  type QueryCtx,
+  query as typedQuery,
+} from "./_generated/server";
 import { authComponent } from "./auth";
 import { seedProjectCount } from "./project";
 
@@ -160,6 +164,62 @@ async function imageUrl(
   if (/^(https?:|data:)/.test(value)) return value;
   return await ctx.storage.getUrl(value as Id<"_storage">);
 }
+
+const PROFILE_SEARCH_SCAN_LIMIT = 500;
+
+async function summarizeProfile(
+  ctx: Pick<QueryCtx, "storage">,
+  profile: Doc<"profile">,
+): Promise<ProfileSummary> {
+  return {
+    profileId: profile._id,
+    name: `${profile.firstName} ${profile.lastName}`.trim(),
+    username: profile.username,
+    profileImage: await imageUrl(ctx, profile.profileImage),
+  };
+}
+
+export const searchProfiles = typedQuery({
+  args: { q: v.string(), limit: v.number() },
+  handler: async (ctx, args): Promise<ProfileSummary[]> => {
+    const term = args.q.trim().toLowerCase();
+    if (!term) return [];
+
+    const limit = Math.min(Math.max(Math.floor(args.limit), 1), 20);
+    const profiles = await ctx.db
+      .query("profile")
+      .order("desc")
+      .take(PROFILE_SEARCH_SCAN_LIMIT);
+
+    const matches = profiles.filter((profile) => {
+      if (profile.username.toLowerCase().includes(term)) return true;
+      return `${profile.firstName} ${profile.lastName}`
+        .toLowerCase()
+        .includes(term);
+    });
+
+    return await Promise.all(
+      matches.slice(0, limit).map((profile) => summarizeProfile(ctx, profile)),
+    );
+  },
+});
+
+export const getProfileSummaries = typedQuery({
+  args: { profileIds: v.array(v.id("profile")) },
+  handler: async (ctx, { profileIds }): Promise<ProfileSummary[]> => {
+    const uniqueIds = [...new Set(profileIds)];
+    const resolved = await Promise.all(
+      uniqueIds.map(async (profileId) => {
+        const profile = await ctx.db.get(profileId);
+        return profile ? await summarizeProfile(ctx, profile) : null;
+      }),
+    );
+
+    return resolved.filter(
+      (profile): profile is ProfileSummary => profile !== null,
+    );
+  },
+});
 
 export const getProfileByUsername = query({
   args: { username: v.string() },

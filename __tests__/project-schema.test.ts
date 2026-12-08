@@ -12,6 +12,7 @@ const base = {
   media: [],
   link: [],
   tags: [],
+  contributors: [],
 } as const;
 
 function parse(data: unknown) {
@@ -400,6 +401,45 @@ describe("projectSchema", () => {
     if (!res.success)
       expect(
         res.error.issues.some((i) => /cannot be empty/.test(i.message)),
+      ).toBe(true);
+  });
+
+  it("passes with the maximum of 10 contributors", () => {
+    const res = parse({
+      ...base,
+      ongoing: true,
+      timeline: { start: { year: String(thisYear - 1) }, end: null },
+      contributors: Array.from(
+        { length: 10 },
+        (_, index) => `profile-${index}`,
+      ),
+    });
+    expect(res.success).toBe(true);
+  });
+
+  it("fails with more than 10 contributors", () => {
+    const res = parse({
+      ...base,
+      ongoing: true,
+      timeline: { start: { year: String(thisYear - 1) }, end: null },
+      contributors: Array.from(
+        { length: 11 },
+        (_, index) => `profile-${index}`,
+      ),
+    });
+    expect(res.success).toBe(false);
+    if (!res.success)
+      expect(
+        res.error.issues.some((i) => /Maximum 10 contributors/.test(i.message)),
+      ).toBe(true);
+  });
+
+  it("fails duplicate contributors", () => {
+    const res = parse({ ...base, contributors: ["profile-a", "profile-a"] });
+    expect(res.success).toBe(false);
+    if (!res.success)
+      expect(
+        res.error.issues.some((i) => /Duplicate contributors/.test(i.message)),
       ).toBe(true);
   });
 });

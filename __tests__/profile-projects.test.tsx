@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { getFunctionName } from "convex/server";
 
 const { mockUsePaginatedQuery } = vi.hoisted(() => ({
   mockUsePaginatedQuery: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock("~/app/_components/landing-project-card", () => ({
 vi.mock(
   "~/app/(public)/profile/[username]/(projects)/_components/load-more-button",
   () => ({
+    CONTRIBUTIONS_PORTAL_ID: "contributions-portal",
     LoadMoreButton: ({
       status,
       onLoadMore,
@@ -43,19 +45,40 @@ function project(id: string) {
   return { _id: id } as unknown as BasicProject;
 }
 
+type PaginatedState = {
+  results?: BasicProject[];
+  status?: string;
+};
+
+type FunctionReferenceArg = Parameters<typeof getFunctionName>[0];
+
 function setupPaginated(
   opts: {
     results?: BasicProject[];
     status?: string;
+    contributions?: PaginatedState;
   } = {},
 ) {
   const loadMore = vi.fn();
-  mockUsePaginatedQuery.mockReturnValue({
-    results: opts.results ?? [],
-    status: opts.status ?? "Exhausted",
-    loadMore,
+  const contributionsLoadMore = vi.fn();
+
+  mockUsePaginatedQuery.mockImplementation((query: FunctionReferenceArg) => {
+    if (getFunctionName(query) === "project:listContributedProjects") {
+      return {
+        results: opts.contributions?.results ?? [],
+        status: opts.contributions?.status ?? "Exhausted",
+        loadMore: contributionsLoadMore,
+      };
+    }
+
+    return {
+      results: opts.results ?? [],
+      status: opts.status ?? "Exhausted",
+      loadMore,
+    };
   });
-  return { loadMore };
+
+  return { loadMore, contributionsLoadMore };
 }
 
 describe("ProfileProjects", () => {
@@ -96,6 +119,26 @@ describe("ProfileProjects", () => {
     expect(screen.getByTestId("project-card-p2")).toBeInTheDocument();
     expect(screen.getByTestId("project-card-p3")).toBeInTheDocument();
     expect(screen.getAllByTestId("project-card-p2")).toHaveLength(1);
+  });
+
+  it("renders contributed projects under a Collaborating on section", () => {
+    setupPaginated({
+      results: [project("p1")],
+      contributions: { results: [project("p2")], status: "CanLoadMore" },
+    });
+
+    render(
+      <ProfileProjects
+        userId="u1"
+        initialItems={[project("p1")]}
+        initialContributions={[project("p2")]}
+      />,
+    );
+
+    expect(screen.getByText(/Collaborating on/i)).toBeInTheDocument();
+    expect(screen.getByTestId("project-card-p1")).toBeInTheDocument();
+    expect(screen.getByTestId("project-card-p2")).toBeInTheDocument();
+    expect(screen.getAllByTestId("load-more")).toHaveLength(2);
   });
 
   it("wires load more with PAGE_SIZE", async () => {

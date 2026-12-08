@@ -14,6 +14,7 @@ const DEFAULT_PROJECT = {
   media: [],
   link: [],
   tags: [],
+  contributors: [],
 };
 
 function renderField(props: {
