@@ -27,6 +27,9 @@ vi.mock("~/components/forms/project/media-section", () => ({
 vi.mock("~/components/forms/project/taxonomy-section", () => ({
   TaxonomySection: () => <div data-testid="taxonomy-section" />,
 }));
+vi.mock("~/components/forms/project/contributors-section", () => ({
+  ContributorsSection: () => <div data-testid="contributors-section" />,
+}));
 vi.mock("motion/react", () => ({
   motion: new Proxy(
     {},

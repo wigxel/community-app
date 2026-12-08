@@ -16,6 +16,7 @@ import { Result } from "~/lib/result";
 import { toast } from "~/lib/toast";
 import { projectSchema as projectFormSchema } from "~/lib/validators/schema";
 import { HoveringFormActions } from "../shared/hovering-form-action";
+import { ContributorsSection } from "./contributors-section";
 import { DescriptionSection } from "./description-section";
 import { buildLinkUrl, stripToPath } from "./link-row";
 import { LinksSection } from "./links-section";
@@ -36,6 +37,7 @@ const EMPTY_PROJECT = {
   media: [],
   link: [],
   tags: [],
+  contributors: [],
 };
 
 export type ProjectFormValues = z.infer<typeof projectFormSchema>;
@@ -116,6 +118,7 @@ export function ProjectForm({ mode, projectId }: ProjectFormProps) {
             // always writes a boolean.
             published: projectData.published ?? true,
             tags: projectData.tags ?? [],
+            contributors: projectData.contributors ?? [],
             link: projectData.link.map((l) => ({
               ...l,
               value: stripToPath(l.value, l.tag),
@@ -277,6 +280,8 @@ export function ProjectForm({ mode, projectId }: ProjectFormProps) {
 
           {/* Links Section */}
           <LinksSection />
+
+          <ContributorsSection />
 
           <TaxonomySection />
         </div>

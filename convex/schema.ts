@@ -59,6 +59,7 @@ const project_link_schema = v.object({
 export const project_schema = {
   userId: v.string(),
   lastUpdatedAt: v.optional(v.number()),
+  contributors: v.optional(v.array(v.id("profile"))),
   title: v.string(),
   // Readable public URL key: kebab-case title + 6-char doc-id suffix.
   // Derived in project.createProject / updateProject; backfilled for legacy
@@ -184,6 +185,13 @@ const schema = defineSchema({
     .index("by_userId", ["userId"])
     .index("by_slug", ["slug"])
     .searchIndex("search_title", { searchField: "title" }),
+
+  projectContributor: defineTable({
+    projectId: v.id("project"),
+    profileId: v.id("profile"),
+  })
+    .index("by_projectId", ["projectId"])
+    .index("by_profileId", ["profileId"]),
 
   // Long-form Markdown description, kept off `project` so feed/list payloads
   // stay small. One row per project; legacy projects have no row.

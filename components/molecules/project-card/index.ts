@@ -1,5 +1,6 @@
 export {
   ProjectCardContent,
+  ProjectCardContributors,
   ProjectCardMedia,
   ProjectCardMetrics,
   ProjectCardOwner,
