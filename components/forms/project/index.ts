@@ -1,4 +1,5 @@
 export { DescriptionField } from "../fields/description-field";
+export { ContributorsSection } from "./contributors-section";
 export { default as LinkRow } from "./link-row";
 export { LinksSection } from "./links-section";
 export {

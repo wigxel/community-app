@@ -14,6 +14,7 @@ const DEFAULT_PROJECT: ProjectFormValues = {
   media: [],
   link: [],
   tags: [],
+  contributors: [],
 };
 
 function renderSection(override: Partial<ProjectFormValues> = {}) {

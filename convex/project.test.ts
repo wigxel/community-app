@@ -33,6 +33,7 @@ function validProject(overrides?: Record<string, unknown>) {
     media: [],
     link: [],
     tags: [],
+    contributors: [],
     ...overrides,
   };
 }
@@ -492,7 +493,7 @@ describe("project search", () => {
     await t.run((ctx) =>
       ctx.db.insert("project", {
         ...validProject({ title: "Unique Searchable Project" }),
-        userId: profileId,
+        userId: FAKE_USER._id,
       }),
     );
 
@@ -556,7 +557,7 @@ describe("project search", () => {
 
     expect(result.page).toHaveLength(1);
     expect(result.page[0]?.username).toBe("@anonymous");
-    expect(result.page[0]?.ownerName).toBe("");
+    expect(result.page[0]?.ownerName).toBeNull();
   });
 });
 
@@ -858,5 +859,151 @@ describe("long-form project descriptions (projectDescription table)", () => {
         projectId,
       }),
     ).toBeNull();
+  });
+});
+
+describe("project contributors", () => {
+  let t: ReturnType<typeof convexTest>;
+  let ownerProfileId: Id<"profile">;
+  let collaboratorId: Id<"profile">;
+
+  const insertProfile = (userId: string, username: string) =>
+    t.run((ctx) =>
+      ctx.db.insert("profile", {
+        userId,
+        email: `${username}@example.com`,
+        firstName: "Test",
+        lastName: username,
+        username,
+        phoneNumbers: [],
+        profileImage: null,
+        title: null,
+      }),
+    );
+
+  const readProject = () => t.run((ctx) => ctx.db.query("project").first());
+  const readRows = () =>
+    t.run((ctx) => ctx.db.query("projectContributor").collect());
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    t = convexTest(schema, modules);
+    mockGetAuthUser.mockResolvedValue(FAKE_USER as any);
+    ownerProfileId = await insertProfile(FAKE_USER._id, "owner");
+    collaboratorId = await insertProfile("user_collab", "collab");
+  });
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("persists contributor ids and join rows on create", async () => {
+    await t.mutation(api.project.createProject, {
+      project: validProject({ contributors: [collaboratorId] }),
+    });
+
+    expect((await readProject())?.contributors).toEqual([collaboratorId]);
+    expect(await readRows()).toHaveLength(1);
+  });
+
+  it("deduplicates contributors", async () => {
+    await t.mutation(api.project.createProject, {
+      project: validProject({ contributors: [collaboratorId, collaboratorId] }),
+    });
+
+    expect((await readProject())?.contributors).toEqual([collaboratorId]);
+    expect(await readRows()).toHaveLength(1);
+  });
+
+  it("drops the owner from the contributor list", async () => {
+    await t.mutation(api.project.createProject, {
+      project: validProject({ contributors: [ownerProfileId] }),
+    });
+
+    expect((await readProject())?.contributors).toEqual([]);
+    expect(await readRows()).toHaveLength(0);
+  });
+
+  it("rejects more than ten contributors", async () => {
+    const ids = await t.run(async (ctx) => {
+      const inserted: Id<"profile">[] = [];
+      for (let index = 0; index < 11; index++) {
+        inserted.push(
+          await ctx.db.insert("profile", {
+            userId: `bulk_${index}`,
+            email: `bulk_${index}@example.com`,
+            firstName: "Bulk",
+            lastName: `User${index}`,
+            username: `bulk${index}`,
+            phoneNumbers: [],
+            profileImage: null,
+            title: null,
+          }),
+        );
+      }
+      return inserted;
+    });
+
+    await expect(
+      t.mutation(api.project.createProject, {
+        project: validProject({ contributors: ids }),
+      }),
+    ).rejects.toThrow("Max of 10 contributors per project");
+  });
+
+  it("replaces the join rows on update", async () => {
+    await t.mutation(api.project.createProject, {
+      project: validProject({ contributors: [collaboratorId] }),
+    });
+    const project = await readProject();
+
+    await t.mutation(api.project.updateProject, {
+      project: validProject({ _id: project!._id, contributors: [] }),
+    });
+
+    expect((await readProject())?.contributors).toEqual([]);
+    expect(await readRows()).toHaveLength(0);
+  });
+
+  it("removes the join rows when the project is deleted", async () => {
+    await t.mutation(api.project.createProject, {
+      project: validProject({ contributors: [collaboratorId] }),
+    });
+    const project = await readProject();
+
+    await t.mutation(api.project.deleteProject, { _id: project!._id });
+
+    expect(await readRows()).toHaveLength(0);
+  });
+
+  it("lists a published project on the contributor's profile", async () => {
+    await t.mutation(api.project.createProject, {
+      project: validProject({ contributors: [collaboratorId] }),
+    });
+
+    const page = await t.query(api.project.listContributedProjects, {
+      userId: "user_collab",
+      paginationOpts: { cursor: null, numItems: 10 },
+    });
+
+    expect(page.page).toHaveLength(1);
+    expect(page.page[0]?.contributorProfiles?.[0]?.username).toBe("collab");
+  });
+
+  it("hides unpublished projects from the contributor's profile", async () => {
+    await t.mutation(api.project.createProject, {
+      project: validProject({
+        contributors: [collaboratorId],
+        published: false,
+      }),
+    });
+
+    const page = await t.query(api.project.listContributedProjects, {
+      userId: "user_collab",
+      paginationOpts: { cursor: null, numItems: 10 },
+    });
+
+    expect(page.page).toHaveLength(0);
   });
 });

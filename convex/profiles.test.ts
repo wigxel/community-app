@@ -160,3 +160,74 @@ describe("profile text caps", () => {
     expect(clamped.interests).toBeUndefined();
   });
 });
+
+describe("contributor profile lookup", () => {
+  it("searches by username and by full name", async () => {
+    const t = convexTest(schema, modules);
+
+    await t.run(async (ctx) => {
+      await ctx.db.insert("profile", profileRow());
+      await ctx.db.insert(
+        "profile",
+        profileRow({
+          firstName: "Grace",
+          lastName: "Hopper",
+          username: "grace",
+          email: "grace@example.com",
+        }),
+      );
+    });
+
+    const byUsername = await t.query(api.profiles.searchProfiles, {
+      q: "gra",
+      limit: 5,
+    });
+    const byName = await t.query(api.profiles.searchProfiles, {
+      q: "hopper",
+      limit: 5,
+    });
+
+    expect(byUsername.map((profile) => profile.username)).toEqual(["grace"]);
+    expect(byName.map((profile) => profile.username)).toEqual(["grace"]);
+  });
+
+  it("returns nothing for an empty search term", async () => {
+    const t = convexTest(schema, modules);
+
+    const result = await t.query(api.profiles.searchProfiles, {
+      q: "   ",
+      limit: 5,
+    });
+
+    expect(result).toEqual([]);
+  });
+
+  it("resolves summaries and skips deleted profiles", async () => {
+    const t = convexTest(schema, modules);
+
+    const profileId = await t.run((ctx) =>
+      ctx.db.insert("profile", profileRow()),
+    );
+    const deletedId = await t.run(async (ctx) => {
+      const id = await ctx.db.insert(
+        "profile",
+        profileRow({ username: "gone", email: "gone@example.com" }),
+      );
+      await ctx.db.delete(id);
+      return id;
+    });
+
+    const result = await t.query(api.profiles.getProfileSummaries, {
+      profileIds: [profileId, deletedId, profileId],
+    });
+
+    expect(result).toEqual([
+      {
+        profileId,
+        name: "Ada Okafor",
+        username: "ada",
+        profileImage: null,
+      },
+    ]);
+  });
+});

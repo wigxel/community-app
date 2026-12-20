@@ -8,6 +8,7 @@ import {
 } from "convex/server";
 import { v } from "convex/values";
 import { Either } from "effect";
+import { MAX_PROJECT_CONTRIBUTORS } from "../lib/contributors";
 import { countWords, MAX_PROJECT_DESCRIPTION_WORDS } from "../lib/markdown";
 import { Result, type ResultShape } from "../lib/result";
 import { projectSlug } from "../lib/slug";
@@ -66,36 +67,25 @@ export async function toStandardProject(
 ): Promise<BasicProject> {
   const DEFAULT_USERNAME = "@anonymous";
 
-  if (!project?.userId) {
-    // @ts-expect-error @todo: fix typing later
-    return {
-      ...project,
-      username: DEFAULT_USERNAME,
-      ownerName: null,
-      ownerImage: null,
-    };
-  }
-
   const profile = await ctx.runQuery(api.profiles.getProfileByAuthId, {
     userId: project.userId,
   });
 
-  if (!profile) {
-    // @ts-expect-error @todo: fix typing later
-    return {
-      ...project,
-      username: DEFAULT_USERNAME,
-      ownerName: null,
-      ownerImage: null,
-    };
-  }
+  const contributorProfiles = project.contributors?.length
+    ? await ctx.runQuery(api.profiles.getProfileSummaries, {
+        profileIds: project.contributors,
+      })
+    : [];
 
   // @ts-expect-error @todo: fix typing later
   return {
     ...project,
     username: profile?.username ?? DEFAULT_USERNAME,
-    ownerName: `${profile?.firstName ?? ""} ${profile?.lastName ?? ""}`.trim(),
+    ownerName: profile
+      ? `${profile.firstName ?? ""} ${profile.lastName ?? ""}`.trim()
+      : null,
     ownerImage: profile?.profileImage ?? null,
+    contributorProfiles,
   };
 }
 
@@ -151,6 +141,7 @@ export async function seedProjectCount(
 const project_args = {
   ...project_schema,
   tags: v.array(v.string()),
+  contributors: v.array(v.id("profile")),
 };
 
 function normalizeProjectTags(tags: readonly string[]): string[] {
@@ -162,6 +153,56 @@ function normalizeProjectTags(tags: readonly string[]): string[] {
     throw new Error(`Tags cannot exceed ${MAX_TAG_LENGTH} characters`);
 
   return normalized;
+}
+
+async function normalizeProjectContributors(
+  ctx: GenericMutationCtx<DataModel>,
+  profileIds: readonly Id<"profile">[],
+  ownerUserId: string,
+): Promise<Id<"profile">[]> {
+  const uniqueIds = [...new Set(profileIds)];
+
+  if (uniqueIds.length > MAX_PROJECT_CONTRIBUTORS)
+    throw new Error(
+      `Max of ${MAX_PROJECT_CONTRIBUTORS} contributors per project`,
+    );
+
+  const [ownerProfile, profiles] = await Promise.all([
+    ctx.db
+      .query("profile")
+      .withIndex("by_userId", (q) => q.eq("userId", ownerUserId))
+      .unique(),
+    Promise.all(uniqueIds.map((profileId) => ctx.db.get(profileId))),
+  ]);
+
+  return uniqueIds.filter(
+    (profileId, index) =>
+      profiles[index] !== null && profileId !== ownerProfile?._id,
+  );
+}
+
+async function writeProjectContributors(
+  ctx: GenericMutationCtx<DataModel>,
+  projectId: Id<"project">,
+  profileIds: readonly Id<"profile">[],
+): Promise<void> {
+  const existing = await ctx.db
+    .query("projectContributor")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+    .collect();
+
+  const next = new Set(profileIds);
+
+  for (const row of existing) {
+    if (!next.has(row.profileId)) await ctx.db.delete(row._id);
+  }
+
+  const current = new Set(existing.map((row) => row.profileId));
+
+  for (const profileId of profileIds) {
+    if (!current.has(profileId))
+      await ctx.db.insert("projectContributor", { projectId, profileId });
+  }
 }
 
 export const listProject = query({
@@ -206,6 +247,42 @@ export const listProjectByUserId = query({
       ...result,
       page: await Promise.all(
         result.page.map((doc) => toStandardProject(ctx, doc)),
+      ),
+    };
+  },
+});
+
+export const listContributedProjects = query({
+  args: { userId: v.string(), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args): Promise<PaginationResult<BasicProject>> => {
+    const profile = await ctx.db
+      .query("profile")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+      .unique();
+
+    if (!profile) return { page: [], isDone: true, continueCursor: "" };
+
+    const result = await ctx.db
+      .query("projectContributor")
+      .withIndex("by_profileId", (q) => q.eq("profileId", profile._id))
+      .order("desc")
+      .paginate({
+        ...args.paginationOpts,
+        numItems: Math.min(50, args.paginationOpts.numItems),
+      });
+
+    const projects = await Promise.all(
+      result.page.map((row) => ctx.db.get(row.projectId)),
+    );
+    const visible = projects.filter(
+      (project): project is Doc<"project"> =>
+        project !== null && project.published !== false,
+    );
+
+    return {
+      ...result,
+      page: await Promise.all(
+        visible.map((project) => toStandardProject(ctx, project)),
       ),
     };
   },
@@ -306,6 +383,11 @@ export const createProject = mutation({
       throw new Error("Duplicate link types are not allowed");
 
     const tags = normalizeProjectTags(args.project.tags);
+    const contributors = await normalizeProjectContributors(
+      ctx,
+      args.project.contributors,
+      authUser._id,
+    );
 
     const { ongoing, timeline } = args.project;
     const { start, end } = timeline;
@@ -335,6 +417,7 @@ export const createProject = mutation({
     const projectId = await ctx.db.insert("project", {
       ...args.project,
       tags,
+      contributors,
       userId: authUser._id,
       published: args.project.published ?? true,
       lastUpdatedAt: Date.now(),
@@ -345,6 +428,8 @@ export const createProject = mutation({
     await ctx.db.patch(projectId, {
       slug: projectSlug(projectId, args.project.title),
     });
+
+    await writeProjectContributors(ctx, projectId, contributors);
 
     await bumpProjectCount(ctx, authUser.email, 1);
 
@@ -393,6 +478,11 @@ export const updateProject = mutation({
       throw new Error("Duplicate link types are not allowed");
 
     const tags = normalizeProjectTags(projectData.tags);
+    const contributors = await normalizeProjectContributors(
+      ctx,
+      projectData.contributors,
+      authUser._id,
+    );
 
     const { ongoing, timeline } = projectData;
     const { start, end } = timeline;
@@ -422,11 +512,14 @@ export const updateProject = mutation({
     await ctx.db.patch(existingProject._id, {
       ...projectData,
       tags,
+      contributors,
       // Rename → regenerate the kebab portion; the doc-id-derived suffix is
       // deterministic, so it is preserved. The old slug URL 404s (accepted).
       slug: projectSlug(existingProject._id, projectData.title),
       lastUpdatedAt: Date.now(),
     });
+
+    await writeProjectContributors(ctx, existingProject._id, contributors);
 
     if (args.longDescription !== undefined)
       await writeProjectDescription(
@@ -459,6 +552,14 @@ export const deleteProject = mutation({
       throw new Error("Unauthorized action");
 
     await ctx.db.delete(existingProject._id);
+
+    for await (const row of ctx.db
+      .query("projectContributor")
+      .withIndex("by_projectId", (q) =>
+        q.eq("projectId", existingProject._id),
+      )) {
+      await ctx.db.delete(row._id);
+    }
 
     // Delete matching favourite rows — they'd otherwise orphan forever.
     for await (const fav of ctx.db
@@ -716,16 +817,7 @@ export const search = query({
     return {
       ...records,
       page: await Promise.all(
-        records.page.map(async (project) => {
-          const profile: Doc<"profile"> = await ctx.db.get(project.userId);
-
-          return {
-            ...project,
-            username: profile?.username ?? "@anonymous",
-            ownerName:
-              `${profile?.firstName ?? ""} ${profile?.lastName ?? ""}`.trim(),
-          };
-        }),
+        records.page.map((project) => toStandardProject(ctx, project)),
       ),
     };
   },

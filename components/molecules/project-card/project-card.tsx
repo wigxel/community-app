@@ -174,6 +174,43 @@ const ProjectCardOwner = forwardRef<HTMLDivElement, ProjectCardOwnerProps>(
 );
 ProjectCardOwner.displayName = "ProjectCardOwner";
 
+const ProjectCardContributors = forwardRef<
+  HTMLDivElement,
+  ComponentPropsWithoutRef<"div">
+>(({ className, ...props }, ref) => {
+  const { project } = useProjectCardContext();
+  const contributors =
+    "contributorProfiles" in project ? (project.contributorProfiles ?? []) : [];
+
+  if (contributors.length === 0) return null;
+
+  const visible = contributors.slice(0, 3);
+  const overflow = contributors.length - visible.length;
+
+  return (
+    <div
+      ref={ref}
+      className={cn("flex items-center -space-x-1.5", className)}
+      {...props}
+    >
+      {visible.map((contributor) => (
+        <ProfileAvatar
+          key={contributor.profileId}
+          name={contributor.name || contributor.username}
+          src={contributor.profileImage ?? undefined}
+          className="ring-muted size-[2.4em] rounded-full ring-2"
+        />
+      ))}
+      {overflow > 0 ? (
+        <span className="text-muted-foreground ring-muted flex size-[2.4em] items-center justify-center rounded-full text-[0.9em] font-medium ring-2">
+          +{overflow}
+        </span>
+      ) : null}
+    </div>
+  );
+});
+ProjectCardContributors.displayName = "ProjectCardContributors";
+
 const ProjectCardMetrics = forwardRef<
   HTMLDivElement,
   ComponentPropsWithoutRef<"div">
@@ -198,6 +235,7 @@ ProjectCardMetrics.displayName = "ProjectCardMetrics";
 
 export {
   ProjectCardContent,
+  ProjectCardContributors,
   ProjectCardMedia,
   ProjectCardMetrics,
   ProjectCardOwner,
