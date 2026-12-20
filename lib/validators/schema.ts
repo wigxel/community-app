@@ -1,5 +1,6 @@
 import z from "zod";
 import type { Id } from "~/convex/_generated/dataModel";
+import { MAX_PROJECT_CONTRIBUTORS } from "~/lib/contributors";
 import { countWords, MAX_PROJECT_DESCRIPTION_WORDS } from "~/lib/markdown";
 import { MAX_PROJECT_TAGS, MAX_TAG_LENGTH, normalizeTag } from "~/lib/tags";
 
@@ -145,6 +146,18 @@ export const projectSchema = z
       })
       .refine((tags) => new Set(tags).size === tags.length, {
         message: "Duplicate tags are not allowed.",
+      }),
+    contributors: z
+      .array(
+        z.custom<Id<"profile">>(
+          (value) => typeof value === "string" && value.length > 0,
+        ),
+      )
+      .max(MAX_PROJECT_CONTRIBUTORS, {
+        message: `Maximum ${MAX_PROJECT_CONTRIBUTORS} contributors per project.`,
+      })
+      .refine((profileIds) => new Set(profileIds).size === profileIds.length, {
+        message: "Duplicate contributors are not allowed.",
       }),
   })
   .superRefine((val, ctx) => {

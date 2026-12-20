@@ -22,6 +22,7 @@ export function ProjectDetails(props: ProjectDetailsProps) {
   const links = ProjectImpl.links(project);
   const media = ProjectImpl.listMedia(project);
   const tags = project.tags ?? [];
+  const contributors = project.contributorProfiles ?? [];
 
   return (
     <Container className="-mx-4! flex w-auto flex-col px-0! py-12 md:mx-auto md:w-full lg:py-24">
@@ -29,23 +30,56 @@ export function ProjectDetails(props: ProjectDetailsProps) {
         <h1 className="text-3xl font-semibold">{project.title}</h1>
       </Container>
 
-      <Container level="inner" className="mt-8 flex justify-between">
-        <div className="flex items-center gap-2">
-          <ProfileAvatar name={"Johnson Walker"} className="size-12" />
+      <Container level="inner" className="mt-8 flex justify-between gap-6">
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center gap-2">
+            <ProfileAvatar
+              name={project.ownerName ?? project.username ?? ""}
+              src={project.ownerImage ?? undefined}
+              className="size-12"
+            />
 
-          <div className="gap flex flex-col">
-            <Link
-              href={`/profile/${project.username}`}
-              className="hover:underline"
-            >
-              <span className="leading-none font-medium">
-                {project.ownerName ?? "{{OwnerName}}"}
+            <div className="gap flex flex-col">
+              <Link
+                href={`/profile/${project.username}`}
+                className="hover:underline"
+              >
+                <span className="leading-none font-medium">
+                  {project.ownerName ?? "{{OwnerName}}"}
+                </span>
+              </Link>
+              <span className="text-muted-foreground text-sm leading-none">
+                {project.username}
               </span>
-            </Link>
-            <span className="text-muted-foreground text-sm leading-none">
-              {project.username}
-            </span>
+            </div>
           </div>
+
+          {contributors.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <h2 className="text-muted-foreground text-xs tracking-widest uppercase">
+                Contributors
+              </h2>
+              <ul className="flex flex-wrap items-center gap-2">
+                {contributors.map((contributor) => (
+                  <li key={contributor.profileId}>
+                    <Link
+                      href={`/profile/${contributor.username}`}
+                      className="border-border hover:border-brand-primary flex items-center gap-2 rounded-full border py-1 pr-3 pl-1 text-sm transition-colors"
+                    >
+                      <ProfileAvatar
+                        name={contributor.name || contributor.username}
+                        src={contributor.profileImage ?? undefined}
+                        className="size-7"
+                      />
+                      <span>
+                        {contributor.name || `@${contributor.username}`}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-2">

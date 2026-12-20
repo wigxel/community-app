@@ -59,6 +59,7 @@ const project_link_schema = v.object({
 export const project_schema = {
   userId: v.string(),
   lastUpdatedAt: v.optional(v.number()),
+  contributors: v.optional(v.array(v.id("profile"))),
   title: v.string(),
   // Readable public URL key: kebab-case title + 6-char doc-id suffix.
   // Derived in project.createProject / updateProject; backfilled for legacy
@@ -185,6 +186,13 @@ const schema = defineSchema({
     .index("by_slug", ["slug"])
     .searchIndex("search_title", { searchField: "title" }),
 
+  projectContributor: defineTable({
+    projectId: v.id("project"),
+    profileId: v.id("profile"),
+  })
+    .index("by_projectId", ["projectId"])
+    .index("by_profileId", ["profileId"]),
+
   // Long-form Markdown description, kept off `project` so feed/list payloads
   // stay small. One row per project; legacy projects have no row.
   projectDescription: defineTable({
@@ -215,6 +223,16 @@ const schema = defineSchema({
   })
     .index("by_rank", ["rank"])
     .index("by_projectId", ["projectId"]),
+
+  // Landing-page showcase entries. `media` holds Convex storage ids in codec
+  // fallback order (AV1, VP9, H.264); the creator is `profileId`.
+  showCases: defineTable({
+    projectId: v.id("project"),
+    profileId: v.id("profile"),
+    media: v.array(v.id("_storage")),
+  })
+    .index("by_projectId", ["projectId"])
+    .index("by_profileId", ["profileId"]),
 
   leaderboardIndex: defineTable({
     profileId: v.id("profile"),

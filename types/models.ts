@@ -67,6 +67,13 @@ export interface Link {
   title: string; // LinkedIn
 }
 
+export interface ProfileSummary {
+  profileId: Id<"profile">;
+  name: string;
+  username: string;
+  profileImage: string | null;
+}
+
 export interface ProjectLink {
   tag: "github" | "figma" | "behance" | "linkedin" | "other";
   value: string;
@@ -108,6 +115,7 @@ export type BasicProject = Project & {
   username: string | null;
   /** Signed display URL of the owner's avatar; null when unset or legacy. */
   ownerImage?: string | null;
+  contributorProfiles?: ProfileSummary[];
   lastUpdatedAt?: number;
 };
 

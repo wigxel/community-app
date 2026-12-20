@@ -32,6 +32,7 @@ const DEFAULT_PROJECT: ProjectFormValues = {
   media: [],
   link: [],
   tags: [],
+  contributors: [],
 };
 
 function renderLinkRow(initialTag: ProjectLink["tag"] = "other") {

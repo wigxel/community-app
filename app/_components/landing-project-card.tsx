@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ProjectCardContent,
+  ProjectCardContributors,
   ProjectCardMedia,
   ProjectCardMetrics,
   ProjectCardOwner,
@@ -57,7 +58,10 @@ function LandingProjectCard(props: LandingProjectCardProps) {
       <ProjectCardRoot project={project}>
         <ProjectCardMedia />
         <ProjectCardContent>
-          <ProjectCardOwner />
+          <div className="flex min-w-0 items-center gap-[0.8em]">
+            <ProjectCardOwner />
+            <ProjectCardContributors />
+          </div>
           <ProjectCardMetrics />
         </ProjectCardContent>
       </ProjectCardRoot>
